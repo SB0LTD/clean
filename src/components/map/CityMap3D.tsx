@@ -7,8 +7,8 @@ import "maplibre-gl/dist/maplibre-gl.css";
 
 // Supported cities
 const CITIES = {
-  "tel-aviv": { center: [34.7818, 32.0853] as [number, number], zoom: 14, label: "תל אביב" },
-  "ramat-gan": { center: [34.8113, 32.0680] as [number, number], zoom: 14, label: "רמת גן" },
+  "tel-aviv": { center: [34.7818, 32.0853] as [number, number], zoom: 15, label: "תל אביב" },
+  "ramat-gan": { center: [34.8113, 32.0680] as [number, number], zoom: 15, label: "רמת גן" },
 };
 
 interface CityMap3DProps {
@@ -36,103 +36,116 @@ export function CityMap3D({
     const center = initialCenter || CITIES["tel-aviv"].center;
     const zoom = initialZoom || 15;
 
+    // Use OpenFreeMap dark style — free, no API key, includes all OSM building data
     const map = new maplibregl.Map({
       container: mapContainer.current,
-      style: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
+      style: "https://tiles.openfreemap.org/styles/dark",
       center,
       zoom,
       pitch: 55,
       bearing: -15,
-      maxBounds: [[34.5, 31.9], [35.0, 32.3]], // Limit to TLV + Ramat Gan area
+      maxBounds: [[34.55, 31.95], [35.0, 32.25]], // TLV + Ramat Gan area
     });
 
     mapRef.current = map;
 
+    // Timeout fallback
+    const loadTimeout = setTimeout(() => setMapLoaded(true), 5000);
+
+    // Show map as soon as style is parsed (don't wait for all tiles)
+    map.once("styledata", () => {
+      clearTimeout(loadTimeout);
+      setMapLoaded(true);
+    });
+
     map.on("load", () => {
+      clearTimeout(loadTimeout);
       setMapLoaded(true);
 
-      // Add 3D buildings from OpenMapTiles
-      const layers = map.getStyle().layers;
-      // Find the first symbol layer to insert buildings below labels
-      let labelLayerId: string | undefined;
-      for (const layer of layers || []) {
-        if (layer.type === "symbol" && (layer as any).layout?.["text-field"]) {
-          labelLayerId = layer.id;
-          break;
-        }
+      // Replace the flat 2D building layer with 3D extruded buildings
+      // The OpenFreeMap dark style already has a "building" layer — we replace it
+      if (map.getLayer("building")) {
+        map.removeLayer("building");
       }
 
-      // Add 3D building extrusions
-      map.addSource("openmaptiles", {
-        type: "vector",
-        url: "https://api.maptiler.com/tiles/v3/tiles.json?key=get_your_own_OpIi9ZULNHzrESv6T2vL",
+      // Add 3D building extrusions using the existing openmaptiles source
+      map.addLayer({
+        id: "3d-buildings",
+        source: "openmaptiles",
+        "source-layer": "building",
+        type: "fill-extrusion",
+        minzoom: 13,
+        paint: {
+          "fill-extrusion-color": [
+            "interpolate", ["linear"], ["get", "render_height"],
+            0, "#1a2340",
+            20, "#2a3558",
+            50, "#3a4568",
+            100, "#4a5578",
+          ],
+          "fill-extrusion-height": [
+            "interpolate", ["linear"], ["zoom"],
+            13, 0,
+            14.5, ["get", "render_height"],
+          ],
+          "fill-extrusion-base": [
+            "interpolate", ["linear"], ["zoom"],
+            13, 0,
+            14.5, ["get", "render_min_height"],
+          ],
+          "fill-extrusion-opacity": 0.9,
+        },
       });
 
-      // Use the existing building source from the style if available, otherwise add our extrusion layer
-      if (!map.getLayer("3d-buildings")) {
-        try {
-          map.addLayer(
-            {
-              id: "3d-buildings",
-              source: "carto",
-              "source-layer": "building",
-              type: "fill-extrusion",
-              minzoom: 14,
-              paint: {
-                "fill-extrusion-color": [
-                  "case",
-                  ["boolean", ["feature-state", "selected"], false],
-                  "#c8a54d", // Gold when selected
-                  ["boolean", ["feature-state", "hover"], false],
-                  "#4a5578", // Lighter navy on hover
-                  "#2a3558", // Default navy
-                ],
-                "fill-extrusion-height": [
-                  "interpolate", ["linear"], ["zoom"],
-                  14, 0,
-                  15, ["*", ["get", "render_height"], 1],
-                ],
-                "fill-extrusion-base": [
-                  "interpolate", ["linear"], ["zoom"],
-                  14, 0,
-                  15, ["get", "render_min_height"],
-                ],
-                "fill-extrusion-opacity": 0.85,
-              },
-            },
-            labelLayerId
-          );
-        } catch {
-          // Layer source might not exist in this style — use a simpler approach
-        }
-      }
-
-      // Add click handler for buildings
-      map.on("click", (e) => {
-        const features = map.queryRenderedFeatures(e.point, {
-          layers: map.getLayer("3d-buildings") ? ["3d-buildings"] : undefined,
-        });
+      // Add click handler
+      map.on("click", "3d-buildings", (e) => {
+        if (!e.features || e.features.length === 0) return;
 
         const coords = { lat: e.lngLat.lat, lng: e.lngLat.lng };
         setSelectedBuilding(coords);
 
-        // Reverse geocode to get address
-        reverseGeocode(coords.lat, coords.lng).then((address) => {
-          onBuildingSelect(coords, address || undefined);
-        });
-
-        // Fly to the clicked position
+        // Highlight clicked building
+        // Fly to it
         map.flyTo({
           center: [e.lngLat.lng, e.lngLat.lat],
           zoom: Math.max(map.getZoom(), 17),
           pitch: 60,
           duration: 1000,
         });
+
+        // Reverse geocode
+        reverseGeocode(coords.lat, coords.lng).then((address) => {
+          onBuildingSelect(coords, address || undefined);
+        });
       });
 
-      // Cursor style
-      map.on("mousemove", () => {
+      // Also allow clicking anywhere (not just buildings)
+      map.on("click", (e) => {
+        // Check if we clicked a building first
+        const features = map.queryRenderedFeatures(e.point, { layers: ["3d-buildings"] });
+        if (features.length > 0) return; // Already handled by building click
+
+        const coords = { lat: e.lngLat.lat, lng: e.lngLat.lng };
+        setSelectedBuilding(coords);
+
+        map.flyTo({
+          center: [e.lngLat.lng, e.lngLat.lat],
+          zoom: Math.max(map.getZoom(), 17),
+          pitch: 60,
+          duration: 1000,
+        });
+
+        reverseGeocode(coords.lat, coords.lng).then((address) => {
+          onBuildingSelect(coords, address || undefined);
+        });
+      });
+
+      // Cursor
+      map.on("mouseenter", "3d-buildings", () => {
         map.getCanvas().style.cursor = "pointer";
+      });
+      map.on("mouseleave", "3d-buildings", () => {
+        map.getCanvas().style.cursor = "";
       });
 
       // Initial fly-in animation
@@ -142,15 +155,16 @@ export function CityMap3D({
           zoom: zoom + 1,
           pitch: 60,
           bearing: 10,
-          duration: 2000,
+          duration: 2500,
         });
-      }, 500);
+      }, 300);
     });
 
-    // Add navigation controls
+    // Navigation controls
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-left");
 
     return () => {
+      clearTimeout(loadTimeout);
       map.remove();
     };
   }, [initialCenter, initialZoom, onBuildingSelect]);
@@ -172,16 +186,13 @@ export function CityMap3D({
           duration: 2000,
         });
 
-        // Auto-select the location
         const coords = { lat: latitude, lng: longitude };
         setSelectedBuilding(coords);
         reverseGeocode(latitude, longitude).then((address) => {
           onBuildingSelect(coords, address || undefined);
         });
       },
-      () => {
-        setLocating(false);
-      },
+      () => setLocating(false),
       { enableHighAccuracy: true, timeout: 10000 }
     );
   }, [onBuildingSelect]);
@@ -231,7 +242,7 @@ export function CityMap3D({
           ))}
         </div>
 
-        {/* Locate me button */}
+        {/* Locate me */}
         <button
           onClick={handleLocateMe}
           disabled={locating}
@@ -240,7 +251,7 @@ export function CityMap3D({
           {locating ? (
             <span className="w-3 h-3 border-2 border-navy-dark border-t-transparent rounded-full animate-spin" />
           ) : (
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <circle cx="12" cy="12" r="3" />
               <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
             </svg>
@@ -260,7 +271,7 @@ export function CityMap3D({
           >
             <div className="flex items-center gap-2">
               <div className="w-2 h-2 bg-gold rounded-full animate-pulse" />
-              <span className="text-white/80 text-xs font-medium">בניין נבחר</span>
+              <span className="text-white/80 text-xs font-medium">מיקום נבחר</span>
               <span className="text-white/40 text-[10px] mr-auto" dir="ltr">
                 {selectedBuilding.lat.toFixed(5)}, {selectedBuilding.lng.toFixed(5)}
               </span>
@@ -276,10 +287,10 @@ export function CityMap3D({
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
-            transition={{ delay: 2 }}
+            transition={{ delay: 2.5 }}
             className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-navy/90 backdrop-blur-sm border border-white/10 rounded-full px-4 py-2 z-20 pointer-events-none"
           >
-            <span className="text-white/60 text-xs">לחצו על הבניין שלכם במפה או השתמשו ב&quot;המיקום שלי&quot;</span>
+            <span className="text-white/60 text-xs">לחצו על הבניין שלכם או השתמשו ב&quot;המיקום שלי&quot;</span>
           </motion.div>
         )}
       </AnimatePresence>
