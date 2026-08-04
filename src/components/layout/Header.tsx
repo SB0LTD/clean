@@ -39,13 +39,15 @@ export function Header() {
 
           {/* Actions */}
           <div className="flex items-center gap-3">
-            <Link href="/account" className="hidden sm:flex items-center gap-1 text-white/70 hover:text-gold transition-colors">
+            <Link href="/account/" className="hidden sm:flex items-center gap-1 text-white/70 hover:text-gold transition-colors">
               <User size={18} />
             </Link>
-            <Button variant="gold" size="sm">
-              <MapPin size={16} />
-              הזמן עכשיו
-            </Button>
+            <Link href="/book/">
+              <Button variant="gold" size="sm">
+                <MapPin size={16} />
+                הזמן עכשיו
+              </Button>
+            </Link>
             
             {/* Mobile menu toggle */}
             <button
