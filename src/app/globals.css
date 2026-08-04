@@ -1,26 +1,253 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: #ffffff;
+  --color-foreground: #1a1f36;
+
+  /* SB0 Clean Brand Colors */
+  --color-navy: #1a2340;
+  --color-navy-light: #2a3558;
+  --color-navy-dark: #0f1528;
+  --color-gold: #c8a54d;
+  --color-gold-light: #e8cc7a;
+  --color-gold-dark: #a07e2e;
+  --color-cream: #faf8f2;
+  --color-cream-dark: #f0ece0;
+
+  /* Semantic */
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-error: #ef4444;
+  --color-info: #3b82f6;
+
+  /* Typography */
+  --font-sans: var(--font-heebo), system-ui, sans-serif;
+  --font-display: var(--font-heebo), system-ui, sans-serif;
+
+  /* Spacing & Radius */
+  --radius-pill: 9999px;
+  --radius-card: 1rem;
+  --radius-button: 0.75rem;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* ═══════════════════════════════════════════════
+   BASE
+   ═══════════════════════════════════════════════ */
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+[dir="rtl"] {
+  text-align: right;
+}
+
+/* Selection color */
+::selection {
+  background: rgba(200, 165, 77, 0.2);
+  color: #1a2340;
+}
+
+/* ═══════════════════════════════════════════════
+   GRADIENTS
+   ═══════════════════════════════════════════════ */
+
+.bg-gradient-navy {
+  background: linear-gradient(135deg, #1a2340 0%, #2a3558 50%, #1a2340 100%);
+}
+
+.bg-gradient-gold {
+  background: linear-gradient(135deg, #c8a54d 0%, #e8cc7a 50%, #c8a54d 100%);
+}
+
+.bg-gradient-hero {
+  background: linear-gradient(180deg, #0f1528 0%, #1a2340 30%, #2a3558 60%, #1a2340 100%);
+}
+
+/* Gold text gradient */
+.text-gradient-gold {
+  background: linear-gradient(135deg, #c8a54d 0%, #e8cc7a 40%, #c8a54d 80%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* ═══════════════════════════════════════════════
+   GLASS MORPHISM
+   ═══════════════════════════════════════════════ */
+
+.glass {
+  background: rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.glass-light {
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+}
+
+.glass-dark {
+  background: rgba(26, 35, 64, 0.8);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(200, 165, 77, 0.1);
+}
+
+/* ═══════════════════════════════════════════════
+   NOISE TEXTURE
+   ═══════════════════════════════════════════════ */
+
+.noise-overlay {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  pointer-events: none;
+}
+
+/* ═══════════════════════════════════════════════
+   SHIMMER & GLOW ANIMATIONS
+   ═══════════════════════════════════════════════ */
+
+@keyframes shimmer {
+  0% { background-position: -200% center; }
+  100% { background-position: 200% center; }
+}
+
+.shimmer {
+  background: linear-gradient(90deg, #c8a54d 0%, #e8cc7a 25%, #c8a54d 50%, #e8cc7a 75%, #c8a54d 100%);
+  background-size: 200% auto;
+  animation: shimmer 3s linear infinite;
+}
+
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(200, 165, 77, 0.4); }
+  50% { box-shadow: 0 0 24px 6px rgba(200, 165, 77, 0.15); }
+}
+
+.pulse-glow {
+  animation: pulse-glow 2.5s ease-in-out infinite;
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-8px); }
+}
+
+.float {
+  animation: float 4s ease-in-out infinite;
+}
+
+/* ═══════════════════════════════════════════════
+   CARD EFFECTS
+   ═══════════════════════════════════════════════ */
+
+.card-hover {
+  transition: transform 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94), box-shadow 0.3s ease;
+}
+
+.card-hover:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 20px 40px rgba(26, 35, 64, 0.1), 0 8px 16px rgba(26, 35, 64, 0.05);
+}
+
+/* ═══════════════════════════════════════════════
+   SCROLLBAR
+   ═══════════════════════════════════════════════ */
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Custom scrollbar for main body */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #faf8f2;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(200, 165, 77, 0.3);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(200, 165, 77, 0.5);
+}
+
+/* ═══════════════════════════════════════════════
+   FOCUS & INTERACTION
+   ═══════════════════════════════════════════════ */
+
+/* Premium input focus */
+input:focus, select:focus, textarea:focus {
+  border-color: var(--color-gold) !important;
+  box-shadow: 0 0 0 3px rgba(200, 165, 77, 0.1);
+  outline: none;
+}
+
+/* Button press effect */
+button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* ═══════════════════════════════════════════════
+   MAPLIBRE OVERRIDES
+   ═══════════════════════════════════════════════ */
+
+.maplibregl-ctrl-attrib {
+  display: none !important;
+}
+
+.maplibregl-ctrl-logo {
+  display: none !important;
+}
+
+/* ═══════════════════════════════════════════════
+   RESPONSIVE UTILITIES
+   ═══════════════════════════════════════════════ */
+
+@media (max-width: 640px) {
+  .text-gradient-gold {
+    /* Fallback for older mobile browsers */
+    color: #c8a54d;
+  }
+
+  @supports (-webkit-background-clip: text) {
+    .text-gradient-gold {
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+    }
+  }
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .pulse-glow,
+  .shimmer,
+  .float {
+    animation: none;
+  }
+
+  .card-hover:hover {
+    transform: none;
+  }
 }
