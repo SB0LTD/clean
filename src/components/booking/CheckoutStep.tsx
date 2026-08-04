@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { CreditCard, Shield, MapPin, Calendar, Sparkles, Building, Receipt, AlertCircle } from "lucide-react";
+import { CreditCard, Shield, MapPin, Calendar, Sparkles, Building, Receipt, AlertCircle, Check, Tag } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { useBookingStore } from "@/lib/store";
-import { createPayment, buildLineItems } from "@/lib/sb0pay";
+import { useBookingStore, validateCoupon } from "@/lib/store";
+import { createPayment } from "@/lib/sb0pay";
 
 const PACKAGE_NAMES: Record<string, string> = {
   classic: "Classic — ניקיון שוטף",
@@ -50,9 +50,12 @@ export function CheckoutStep() {
     timeSlot,
     basePrice,
     discount,
+    couponCode,
+    couponDiscount,
     total,
     isBusinessBooking,
     setBusinessBooking,
+    setCoupon,
     setStep,
   } = useBookingStore();
 
@@ -61,22 +64,52 @@ export function CheckoutStep() {
   const [customerEmail, setCustomerEmail] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
-  const [promoCode, setPromoCode] = useState("");
+  const [promoCode, setPromoCode] = useState(couponCode || "");
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [couponSuccess, setCouponSuccess] = useState<string | null>(
+    couponCode ? `קופון ${couponCode} הופעל` : null
+  );
+
+  const effectiveDiscount = Math.max(discount, couponDiscount);
 
   const formattedDate = date
     ? new Date(date).toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "long" })
     : "";
 
+  const handleApplyCoupon = () => {
+    setCouponError(null);
+    setCouponSuccess(null);
+
+    if (!promoCode.trim()) {
+      setCouponError("הזינו קוד קופון");
+      return;
+    }
+
+    const result = validateCoupon(promoCode);
+    if (result.valid) {
+      setCoupon(promoCode.trim().toUpperCase(), result.discount);
+      setCouponSuccess(result.label);
+      setCouponError(null);
+    } else {
+      setCoupon(null, 0);
+      setCouponError("קוד קופון לא תקין");
+      setCouponSuccess(null);
+    }
+  };
+
   const handlePay = async () => {
+    // If total is 0 (SB0FREE), skip payment and go to success
+    if (total === 0) {
+      window.location.href = `/book/success/?coupon=${couponCode}&free=true`;
+      return;
+    }
+
     setProcessing(true);
     setError(null);
 
     try {
-      // Build line items for SB0Pay — no negative prices allowed
-      // Apply discount proportionally to each item so sum matches total
-      const additionPrices = additions.map((a) => ADDITION_PRICES[a] || 0);
-      const subtotal = basePrice + additionPrices.reduce((s, p) => s + p, 0);
-      const discountMultiplier = discount > 0 ? (1 - discount / 100) : 1;
+      // Build line items for SB0Pay — no negative prices
+      const discountMultiplier = effectiveDiscount > 0 ? (1 - effectiveDiscount / 100) : 1;
 
       const lineItems: { name: string; price: number; quantity: number; includesVat: boolean }[] = [];
 
@@ -130,7 +163,11 @@ export function CheckoutStep() {
           bookingTime: timeSlot || "",
           buildingContext: property.building || "",
           apartment: property.apartment || "",
+          floor: property.floor || "",
+          rooms: String(property.rooms || ""),
           additions: additions.join(","),
+          couponCode: couponCode || "",
+          discountPercent: String(effectiveDiscount),
         },
       });
 
@@ -172,7 +209,11 @@ export function CheckoutStep() {
                   {property.building === "leonardo" ? "מגדל לאונרדו" : property.address || "נכס"}
                 </div>
                 {property.apartment && (
-                  <div className="text-navy/50">דירה {property.apartment}, קומה {property.floor}</div>
+                  <div className="text-navy/50">
+                    דירה {property.apartment}
+                    {property.floor && `, קומה ${property.floor}`}
+                    {property.rooms && ` • ${property.rooms} חדרים`}
+                  </div>
                 )}
               </div>
             </div>
@@ -203,7 +244,10 @@ export function CheckoutStep() {
           {/* Price breakdown */}
           <div className="border-t border-gray-100 mt-5 pt-5 space-y-2">
             <div className="flex justify-between text-sm">
-              <span className="text-navy/60">{packageId ? PACKAGE_NAMES[packageId]?.split("—")[0] : ""}</span>
+              <span className="text-navy/60">
+                {packageId ? PACKAGE_NAMES[packageId]?.split("—")[0] : ""}
+                {property.rooms ? ` (${property.rooms} חד׳)` : ""}
+              </span>
               <span className="text-navy font-medium">₪{basePrice}</span>
             </div>
             {additions.map((a) => (
@@ -212,15 +256,22 @@ export function CheckoutStep() {
                 <span className="text-navy font-medium">₪{ADDITION_PRICES[a]}</span>
               </div>
             ))}
-            {discount > 0 && (
+            {effectiveDiscount > 0 && (
               <div className="flex justify-between text-sm text-gold">
-                <span>הנחה {discount}%</span>
-                <span>-₪{Math.round((basePrice + additions.reduce((s, a) => s + (ADDITION_PRICES[a] || 0), 0)) * discount / 100)}</span>
+                <span>
+                  הנחה {effectiveDiscount}%
+                  {couponCode && ` (${couponCode})`}
+                </span>
+                <span>
+                  -₪{Math.round((basePrice + additions.reduce((s, a) => s + (ADDITION_PRICES[a] || 0), 0)) * effectiveDiscount / 100)}
+                </span>
               </div>
             )}
             <div className="flex justify-between pt-3 border-t border-gray-100">
               <span className="font-bold text-navy">סה&quot;כ לתשלום</span>
-              <span className="text-2xl font-black text-navy">₪{total}</span>
+              <span className="text-2xl font-black text-navy">
+                {total === 0 ? "חינם" : `₪${total}`}
+              </span>
             </div>
           </div>
 
@@ -292,20 +343,38 @@ export function CheckoutStep() {
             </div>
           </Card>
 
-          {/* Promo code */}
+          {/* Coupon code */}
           <Card hover={false}>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={promoCode}
-                onChange={(e) => setPromoCode(e.target.value)}
+                onChange={(e) => {
+                  setPromoCode(e.target.value);
+                  setCouponError(null);
+                }}
+                onKeyDown={(e) => e.key === "Enter" && handleApplyCoupon()}
                 placeholder="קוד קופון"
-                className="flex-1 px-4 py-2.5 rounded-xl border border-gray-200 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none text-navy text-sm"
+                className="flex-1 px-4 py-2.5 rounded-xl border border-gray-200 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none text-navy text-sm uppercase"
+                dir="ltr"
               />
-              <Button variant="navy" size="sm">
+              <Button variant="navy" size="sm" onClick={handleApplyCoupon}>
+                <Tag size={14} />
                 הפעל
               </Button>
             </div>
+            {couponError && (
+              <div className="flex items-center gap-1.5 mt-2 text-red-500 text-xs">
+                <AlertCircle size={12} />
+                <span>{couponError}</span>
+              </div>
+            )}
+            {couponSuccess && (
+              <div className="flex items-center gap-1.5 mt-2 text-green-600 text-xs">
+                <Check size={12} />
+                <span>{couponSuccess}</span>
+              </div>
+            )}
           </Card>
 
           {/* Error message */}
@@ -336,12 +405,13 @@ export function CheckoutStep() {
               pulse
               icon={<CreditCard size={20} />}
             >
-              {processing ? "מעבד..." : `שלם ₪${total}`}
+              {processing ? "מעבד..." : total === 0 ? "אשר הזמנה (חינם)" : `שלם ₪${total}`}
             </Button>
 
             <p className="text-xs text-navy/40 text-center mt-3">
-              תועברו לדף תשלום מאובטח של SB0Pay.
-              {total >= 300 && " אפשרות עד 3 תשלומים."}
+              {total === 0
+                ? "ההזמנה תאושר ללא חיוב."
+                : `תועברו לדף תשלום מאובטח של SB0Pay.${total >= 300 ? " אפשרות עד 3 תשלומים." : ""}`}
             </p>
           </div>
         </div>
