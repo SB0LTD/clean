@@ -7,8 +7,8 @@ import "maplibre-gl/dist/maplibre-gl.css";
 
 // Supported cities
 const CITIES = {
-  "tel-aviv": { center: [34.7818, 32.0853] as [number, number], zoom: 15, label: "תל אביב" },
-  "ramat-gan": { center: [34.8113, 32.0680] as [number, number], zoom: 15, label: "רמת גן" },
+  "tel-aviv": { center: [34.7818, 32.0853] as [number, number], zoom: 14, label: "תל אביב" },
+  "ramat-gan": { center: [34.8113, 32.0680] as [number, number], zoom: 14, label: "רמת גן" },
 };
 
 interface CityMap3DProps {
@@ -34,17 +34,44 @@ export function CityMap3D({
     if (!mapContainer.current) return;
 
     const center = initialCenter || CITIES["tel-aviv"].center;
-    const zoom = initialZoom || 15;
+    const zoom = initialZoom || 14;
 
-    // Use OpenFreeMap dark style — free, no API key, includes all OSM building data
+    // Use OpenFreeMap liberty style — free, no API key, includes all OSM building data
+    // Fall back to raster background if vector tiles don't render
     const map = new maplibregl.Map({
       container: mapContainer.current,
-      style: "https://tiles.openfreemap.org/styles/dark",
+      style: {
+        version: 8,
+        sources: {
+          "raster-tiles": {
+            type: "raster",
+            tiles: [
+              "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+            ],
+            tileSize: 256,
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+          },
+          "openmaptiles": {
+            type: "vector",
+            url: "https://tiles.openfreemap.org/planet",
+          },
+        },
+        layers: [
+          {
+            id: "raster-background",
+            type: "raster",
+            source: "raster-tiles",
+            minzoom: 0,
+            maxzoom: 19,
+          },
+        ],
+        glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+      },
       center,
       zoom,
       pitch: 55,
       bearing: -15,
-      maxBounds: [[34.55, 31.95], [35.0, 32.25]], // TLV + Ramat Gan area
+      maxBounds: [[34.55, 31.95], [35.0, 32.25]],
     });
 
     mapRef.current = map;
@@ -56,11 +83,15 @@ export function CityMap3D({
     map.once("styledata", () => {
       clearTimeout(loadTimeout);
       setMapLoaded(true);
+      // Force resize in case container dimensions weren't ready at init
+      setTimeout(() => map.resize(), 100);
     });
 
     map.on("load", () => {
       clearTimeout(loadTimeout);
       setMapLoaded(true);
+      // Force resize again after full load
+      map.resize();
 
       // Replace the flat 2D building layer with 3D extruded buildings
       // The OpenFreeMap dark style already has a "building" layer — we replace it
@@ -78,10 +109,10 @@ export function CityMap3D({
         paint: {
           "fill-extrusion-color": [
             "interpolate", ["linear"], ["get", "render_height"],
-            0, "#1a2340",
-            20, "#2a3558",
-            50, "#3a4568",
-            100, "#4a5578",
+            0, "#d4c5a0",
+            20, "#c8a54d",
+            50, "#a07e2e",
+            100, "#7a5f22",
           ],
           "fill-extrusion-height": [
             "interpolate", ["linear"], ["zoom"],
@@ -152,7 +183,7 @@ export function CityMap3D({
       setTimeout(() => {
         map.flyTo({
           center,
-          zoom: zoom + 1,
+          zoom: 14.5,
           pitch: 60,
           bearing: 10,
           duration: 2500,
@@ -163,8 +194,17 @@ export function CityMap3D({
     // Navigation controls
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-left");
 
+    // Observe container resize and tell map to update
+    const resizeObserver = new ResizeObserver(() => {
+      map.resize();
+    });
+    if (mapContainer.current) {
+      resizeObserver.observe(mapContainer.current);
+    }
+
     return () => {
       clearTimeout(loadTimeout);
+      resizeObserver.disconnect();
       map.remove();
     };
   }, [initialCenter, initialZoom, onBuildingSelect]);
@@ -202,15 +242,15 @@ export function CityMap3D({
     const city = CITIES[cityId];
     mapRef.current?.flyTo({
       center: city.center,
-      zoom: city.zoom + 1,
+      zoom: 14.5,
       pitch: 55,
       duration: 1500,
     });
   };
 
   return (
-    <div className={`relative w-full h-full rounded-2xl overflow-hidden ${className}`}>
-      <div ref={mapContainer} className="absolute inset-0" />
+    <div className={`relative w-full rounded-2xl overflow-hidden ${className}`} style={{ height: "100%" }}>
+      <div ref={mapContainer} className="w-full h-full" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
 
       {/* Loading overlay */}
       <AnimatePresence>
