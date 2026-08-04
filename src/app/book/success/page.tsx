@@ -3,46 +3,103 @@
 import { useEffect, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { Check, Calendar, MapPin, ArrowLeft, Phone, Loader2 } from "lucide-react";
+import { Check, ArrowLeft, Phone, Loader2, UserPlus, Mail, User as UserIcon } from "lucide-react";
 import { Header } from "@/components/layout/Header";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { getPayment } from "@/lib/sb0pay";
+import { useUserStore } from "@/lib/user-store";
+import { useBookingStore } from "@/lib/store";
 import Link from "next/link";
 
 function SuccessContent() {
   const searchParams = useSearchParams();
-  const [paymentData, setPaymentData] = useState<any>(null);
+  const { isAuthenticated, user, register, addBooking, addProperty, initialize } = useUserStore();
+  const bookingState = useBookingStore();
   const [loading, setLoading] = useState(true);
+  const [bookingSaved, setBookingSaved] = useState(false);
+
+  // Registration form state
+  const [showRegister, setShowRegister] = useState(false);
+  const [regName, setRegName] = useState("");
+  const [regEmail, setRegEmail] = useState("");
+  const [regPhone, setRegPhone] = useState("");
+  const [registered, setRegistered] = useState(false);
 
   useEffect(() => {
-    const paymentId = searchParams.get("payment_id") || searchParams.get("id");
-    if (paymentId) {
-      getPayment(paymentId)
-        .then((data) => {
-          setPaymentData(data);
-          setLoading(false);
-        })
-        .catch(() => {
-          setLoading(false);
+    initialize();
+
+    // Save the booking from the current booking state
+    const timer = setTimeout(() => {
+      if (!bookingSaved && bookingState.packageId) {
+        const PACKAGE_NAMES: Record<string, string> = {
+          classic: "Classic — ניקיון שוטף",
+          premium: "Premium — ניקיון יסודי",
+          deluxe: "Deluxe — ניקיון עמוק",
+          master: "Master — שירות מלא",
+        };
+
+        addBooking({
+          packageId: bookingState.packageId,
+          packageName: PACKAGE_NAMES[bookingState.packageId] || bookingState.packageId,
+          additions: bookingState.additions,
+          date: bookingState.date || new Date().toISOString().split("T")[0],
+          timeSlot: bookingState.timeSlot || "morning",
+          building: bookingState.property.building || "",
+          address: bookingState.property.address || bookingState.property.building === "leonardo" ? "מגדל לאונרדו, באר שבע" : "",
+          apartment: bookingState.property.apartment || "",
+          floor: bookingState.property.floor || "",
+          rooms: bookingState.property.rooms || 3,
+          total: bookingState.total,
+          status: "completed",
+          couponCode: bookingState.couponCode,
         });
-    } else {
+
+        // Save property
+        if (bookingState.property.address || bookingState.property.building) {
+          addProperty({
+            address: bookingState.property.address || "מגדל לאונרדו, באר שבע",
+            building: bookingState.property.building,
+            apartment: bookingState.property.apartment,
+            floor: bookingState.property.floor,
+            rooms: bookingState.property.rooms,
+            bathrooms: bookingState.property.bathrooms,
+            size: bookingState.property.size,
+            balcony: bookingState.property.balcony,
+            coordinates: bookingState.property.coordinates,
+          });
+        }
+
+        setBookingSaved(true);
+      }
       setLoading(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, []);
+
+  const handleRegister = () => {
+    if (regName && regEmail) {
+      register({
+        name: regName,
+        email: regEmail,
+        phone: regPhone,
+        createdAt: new Date().toISOString(),
+      });
+      setRegistered(true);
     }
-  }, [searchParams]);
+  };
 
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
         <Loader2 size={32} className="text-gold animate-spin" />
-        <p className="text-navy/60">מאמת את התשלום...</p>
+        <p className="text-navy/60">מאשר את ההזמנה...</p>
       </div>
     );
   }
 
-  const bookingRef = paymentData?.id
-    ? paymentData.id.replace("txn_", "SB0-").toUpperCase().slice(0, 12)
-    : `SB0-${Math.random().toString(36).substr(2, 6).toUpperCase()}`;
+  const bookingRef = `SB0-${Math.random().toString(36).substr(2, 6).toUpperCase()}`;
 
   return (
     <motion.div
@@ -66,49 +123,116 @@ function SuccessContent() {
       </p>
 
       {/* Booking reference */}
-      <div className="inline-flex items-center gap-2 bg-navy/5 rounded-full px-5 py-2 mb-8">
+      <div className="inline-flex items-center gap-2 bg-navy/5 rounded-full px-5 py-2 mb-6">
         <span className="text-navy/50 text-sm">מספר הזמנה:</span>
         <span className="font-bold text-navy">{bookingRef}</span>
       </div>
 
-      {/* Payment details */}
-      {paymentData && (
-        <Card hover={false} className="text-right mb-6">
-          <div className="space-y-3">
-            {paymentData.description && (
-              <div className="flex items-start gap-3 text-sm">
-                <MapPin size={16} className="text-gold shrink-0 mt-0.5" />
-                <div className="font-medium text-navy">{paymentData.description}</div>
-              </div>
-            )}
-            <div className="border-t border-gray-100 pt-3 flex items-center justify-between">
-              <span className="text-navy/60 text-sm">סה&quot;כ שולם</span>
-              <span className="text-xl font-black text-navy">
-                ₪{paymentData.amount}
-              </span>
-            </div>
-          </div>
-        </Card>
-      )}
-
       {/* Status */}
-      <Card hover={false} className="mb-8 bg-green-50 border-green-200">
+      <Card hover={false} className="mb-6 bg-green-50 border-green-200">
         <div className="flex items-center gap-3">
           <div className="w-3 h-3 bg-green-500 rounded-full animate-pulse" />
           <div className="text-right">
-            <div className="font-semibold text-green-800">תשלום התקבל — ההזמנה מאושרת</div>
+            <div className="font-semibold text-green-800 text-sm">תשלום התקבל — ההזמנה מאושרת</div>
             <div className="text-xs text-green-600">צוות מקצועי מוקצה כעת להזמנתך</div>
           </div>
         </div>
       </Card>
 
+      {/* Registration offer — only if not already registered */}
+      {!isAuthenticated && !registered && (
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.5 }}
+          className="mb-6"
+        >
+          {!showRegister ? (
+            <Card hover={false} className="border-gold/20 bg-gold/5">
+              <div className="text-center">
+                <UserPlus size={24} className="text-gold mx-auto mb-2" />
+                <h3 className="font-bold text-navy text-sm mb-1">צרו חשבון לנוחיותכם</h3>
+                <p className="text-navy/50 text-xs mb-3">
+                  שמרו את פרטי הנכס, צפו בהיסטוריית הזמנות, והזמינו בקליק אחד בפעם הבאה
+                </p>
+                <Button variant="gold" size="sm" onClick={() => setShowRegister(true)}>
+                  צרו חשבון
+                </Button>
+              </div>
+            </Card>
+          ) : (
+            <Card hover={false} className="border-gold/20">
+              <h3 className="font-bold text-navy text-sm mb-3 flex items-center gap-2">
+                <UserPlus size={16} className="text-gold" />
+                יצירת חשבון
+              </h3>
+              <div className="space-y-3 text-right">
+                <div>
+                  <label className="block text-xs font-medium text-navy/70 mb-1">שם מלא</label>
+                  <input
+                    type="text"
+                    value={regName}
+                    onChange={(e) => setRegName(e.target.value)}
+                    placeholder="ישראל ישראלי"
+                    className="w-full px-3 py-2 rounded-lg border border-gray-200 text-navy text-sm focus:border-gold outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-navy/70 mb-1">אימייל</label>
+                  <input
+                    type="email"
+                    value={regEmail}
+                    onChange={(e) => setRegEmail(e.target.value)}
+                    placeholder="email@example.com"
+                    className="w-full px-3 py-2 rounded-lg border border-gray-200 text-navy text-sm focus:border-gold outline-none"
+                    dir="ltr"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-navy/70 mb-1">טלפון (אופציונלי)</label>
+                  <input
+                    type="tel"
+                    value={regPhone}
+                    onChange={(e) => setRegPhone(e.target.value)}
+                    placeholder="050-000-0000"
+                    className="w-full px-3 py-2 rounded-lg border border-gray-200 text-navy text-sm focus:border-gold outline-none"
+                    dir="ltr"
+                  />
+                </div>
+                <Button variant="gold" size="md" className="w-full" onClick={handleRegister} disabled={!regName || !regEmail}>
+                  צור חשבון
+                </Button>
+              </div>
+            </Card>
+          )}
+        </motion.div>
+      )}
+
+      {/* Registered confirmation */}
+      {registered && (
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="mb-6"
+        >
+          <Card hover={false} className="bg-green-50 border-green-200">
+            <div className="flex items-center gap-2 text-green-700 text-sm font-medium">
+              <Check size={16} />
+              <span>החשבון נוצר בהצלחה! תוכלו לנהל הזמנות מדף החשבון.</span>
+            </div>
+          </Card>
+        </motion.div>
+      )}
+
       {/* Actions */}
       <div className="flex flex-col sm:flex-row gap-3 justify-center">
-        <Link href="/account">
-          <Button variant="navy" size="md">
-            צפה בהזמנות שלי
-          </Button>
-        </Link>
+        {(isAuthenticated || registered) && (
+          <Link href="/account/">
+            <Button variant="navy" size="md">
+              צפה בהזמנות שלי
+            </Button>
+          </Link>
+        )}
         <Link href="/">
           <Button variant="ghost" size="md" icon={<ArrowLeft size={16} />}>
             חזרה לדף הבית
