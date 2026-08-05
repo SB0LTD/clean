@@ -1,9 +1,16 @@
 const { onRequest } = require("firebase-functions/v2/https");
-const { initializeApp } = require("firebase-admin/app");
-const { getFirestore } = require("firebase-admin/firestore");
 
-initializeApp();
-const db = getFirestore();
+let db = null;
+
+function getDb() {
+  if (!db) {
+    const { initializeApp } = require("firebase-admin/app");
+    const { getFirestore } = require("firebase-admin/firestore");
+    initializeApp();
+    db = getFirestore();
+  }
+  return db;
+}
 
 const PACKAGE_NAMES = {
   classic: "Classic — ניקיון שוטף",
@@ -19,6 +26,7 @@ exports.sb0payWebhook = onRequest({ cors: true }, async (req, res) => {
   }
 
   try {
+    const firestore = getDb();
     const payment = req.body;
 
     if (!payment || !payment.id) {
@@ -61,16 +69,16 @@ exports.sb0payWebhook = onRequest({ cors: true }, async (req, res) => {
       completedAt: null,
     };
 
-    const docRef = await db.collection("bookings").add(booking);
+    const docRef = await firestore.collection("bookings").add(booking);
 
-    await db.collection("events").add({
+    await firestore.collection("events").add({
       type: "booking_created",
       message: `הזמנה חדשה — ${(booking.packageName || "ניקיון").split("—")[0].trim()}`,
       timestamp: new Date().toISOString(),
       bookingId: docRef.id,
     });
 
-    await db.collection("events").add({
+    await firestore.collection("events").add({
       type: "payment_received",
       message: `תשלום ₪${booking.total} התקבל`,
       timestamp: new Date().toISOString(),
