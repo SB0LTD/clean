@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/Card";
 import { getPayment } from "@/lib/sb0pay";
 import { useUserStore } from "@/lib/user-store";
 import { useBookingStore } from "@/lib/store";
+import { createBooking } from "@/lib/firestore";
 import Link from "next/link";
 
 function SuccessContent() {
@@ -53,6 +54,47 @@ function SuccessContent() {
           total: bookingState.total,
           status: "completed",
           couponCode: bookingState.couponCode,
+        });
+
+        // Also write to Firestore so admin dashboard sees it immediately
+        createBooking({
+          customerName: "",
+          customerEmail: "",
+          customerPhone: "",
+          packageId: bookingState.packageId,
+          packageName: PACKAGE_NAMES[bookingState.packageId] || bookingState.packageId,
+          additions: bookingState.additions,
+          date: bookingState.date || new Date().toISOString().split("T")[0],
+          timeSlot: bookingState.timeSlot || "morning",
+          building: bookingState.property.building || "",
+          address: bookingState.property.address || (bookingState.property.building === "leonardo" ? "מגדל לאונרדו, באר שבע" : ""),
+          apartment: bookingState.property.apartment || "",
+          floor: bookingState.property.floor || "",
+          rooms: bookingState.property.rooms || 3,
+          total: bookingState.total,
+          status: "pending",
+          assignedEmployee: null,
+          couponCode: bookingState.couponCode || null,
+          discount: bookingState.discount || bookingState.couponDiscount || 0,
+          notes: "",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          completedAt: null,
+          isBusinessBooking: false,
+        }).catch(console.error);
+
+        // Add event to Firestore live feed
+        import("@/lib/firestore").then(({ addEvent }) => {
+          addEvent({
+            type: "booking_created",
+            message: `הזמנה חדשה — ${PACKAGE_NAMES[bookingState.packageId || "classic"]?.split("—")[0]?.trim()}, ${bookingState.property.address || "מגדל לאונרדו"}`,
+            timestamp: new Date().toISOString(),
+          }).catch(console.error);
+          addEvent({
+            type: "payment_received",
+            message: `תשלום ₪${bookingState.total} התקבל`,
+            timestamp: new Date().toISOString(),
+          }).catch(console.error);
         });
 
         // Save property
