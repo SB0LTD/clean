@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "sb0-test-runner": {
+      "command": "node",
+      "args": ["test-runner/mcp-server.js"],
+      "env": {},
+      "disabled": false
+    }
+  }
+}
