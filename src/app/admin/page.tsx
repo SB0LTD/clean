@@ -11,12 +11,13 @@ import {
   Zap,
   DollarSign,
 } from "lucide-react";
-import { useAdminStore } from "@/lib/admin-store";
+import { useAdminStore, calculateKPIs } from "@/lib/admin-store";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import Link from "next/link";
 
 export default function AdminDashboard() {
-  const { kpis, bookings, employees, liveEvents } = useAdminStore();
+  const { bookings, employees, liveEvents } = useAdminStore();
+  const kpis = calculateKPIs(bookings);
 
   const pendingBookings = bookings.filter((b) => b.status === "pending");
   const availableEmployees = employees.filter((e) => e.status === "available");

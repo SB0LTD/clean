@@ -1,153 +1,158 @@
 import { create } from "zustand";
 import {
-  generateEmployees,
-  generateBookings,
-  generateLiveEvents,
-  calculateKPIs,
   type Booking,
   type Employee,
   type LiveEvent,
   type BookingStatus,
   type EmployeeStatus,
-} from "./mock-data";
+  subscribeToBookings,
+  subscribeToEmployees,
+  subscribeToEvents,
+  updateBooking,
+  updateEmployee,
+  createEmployee,
+  deleteEmployee as deleteEmployeeFromDb,
+  addEvent,
+  seedInitialData,
+} from "./firestore";
 
 interface AdminState {
   // Data
   bookings: Booking[];
   employees: Employee[];
   liveEvents: LiveEvent[];
-  kpis: ReturnType<typeof calculateKPIs>;
+  loading: boolean;
 
   // UI state
   selectedBooking: string | null;
   bookingFilter: BookingStatus | "all";
-  dateFilter: string | null;
+
+  // Subscriptions
+  initialized: boolean;
 
   // Actions
   initialize: () => void;
+  cleanup: () => void;
   selectBooking: (id: string | null) => void;
   setBookingFilter: (filter: BookingStatus | "all") => void;
-  setDateFilter: (date: string | null) => void;
-  assignEmployee: (bookingId: string, employeeId: string) => void;
-  updateBookingStatus: (bookingId: string, status: BookingStatus) => void;
-  updateEmployeeStatus: (employeeId: string, status: EmployeeStatus) => void;
-  addBookingNote: (bookingId: string, note: string) => void;
-  autoDispatch: (bookingId: string) => string | null;
-  addEmployee: (employee: Omit<Employee, "id" | "jobsCompleted" | "onTimeRate" | "rating" | "currentJob">) => void;
-  removeEmployee: (employeeId: string) => void;
+  assignEmployee: (bookingId: string, employeeId: string) => Promise<void>;
+  updateBookingStatus: (bookingId: string, status: BookingStatus) => Promise<void>;
+  updateEmployeeStatus: (employeeId: string, status: EmployeeStatus) => Promise<void>;
+  addBookingNote: (bookingId: string, note: string) => Promise<void>;
+  autoDispatch: (bookingId: string) => Promise<string | null>;
+  addEmployee: (employee: Omit<Employee, "id">) => Promise<void>;
+  removeEmployee: (employeeId: string) => Promise<void>;
 }
+
+let unsubBookings: (() => void) | null = null;
+let unsubEmployees: (() => void) | null = null;
+let unsubEvents: (() => void) | null = null;
 
 export const useAdminStore = create<AdminState>((set, get) => ({
   bookings: [],
   employees: [],
   liveEvents: [],
-  kpis: { todayBookings: 0, pendingDispatch: 0, activeServices: 0, completedTotal: 0, totalRevenue: 0, todayRevenue: 0, avgRating: 4.7, completionRate: 100 },
+  loading: true,
   selectedBooking: null,
   bookingFilter: "all",
-  dateFilter: null,
+  initialized: false,
 
   initialize: () => {
-    const employees = generateEmployees();
-    const bookings = generateBookings(employees);
-    const liveEvents = generateLiveEvents();
-    const kpis = calculateKPIs(bookings);
-    set({ employees, bookings, liveEvents, kpis });
+    if (get().initialized) return;
+    set({ initialized: true, loading: true });
+
+    // Seed initial data if needed
+    seedInitialData().catch(console.error);
+
+    // Subscribe to real-time updates
+    unsubBookings = subscribeToBookings((bookings) => {
+      set({ bookings, loading: false });
+    });
+
+    unsubEmployees = subscribeToEmployees((employees) => {
+      set({ employees });
+    });
+
+    unsubEvents = subscribeToEvents((liveEvents) => {
+      set({ liveEvents });
+    });
+  },
+
+  cleanup: () => {
+    unsubBookings?.();
+    unsubEmployees?.();
+    unsubEvents?.();
+    set({ initialized: false });
   },
 
   selectBooking: (id) => set({ selectedBooking: id }),
-
   setBookingFilter: (filter) => set({ bookingFilter: filter }),
 
-  setDateFilter: (date) => set({ dateFilter: date }),
-
-  assignEmployee: (bookingId, employeeId) => {
-    set((state) => {
-      const bookings = state.bookings.map((b) =>
-        b.id === bookingId
-          ? { ...b, assignedEmployee: employeeId, status: "assigned" as BookingStatus, updatedAt: new Date().toISOString() }
-          : b
-      );
-      const employees = state.employees.map((e) =>
-        e.id === employeeId
-          ? { ...e, status: "on_job" as EmployeeStatus, currentJob: bookingId }
-          : e
-      );
-      const newEvent: LiveEvent = {
-        id: `evt_${Date.now()}`,
-        type: "booking_assigned",
-        message: `${state.employees.find(e => e.id === employeeId)?.name} הוקצתה להזמנה ${bookingId}`,
-        timestamp: new Date().toISOString(),
-        bookingId,
-        employeeId,
-      };
-      return {
-        bookings,
-        employees,
-        liveEvents: [newEvent, ...state.liveEvents],
-        kpis: calculateKPIs(bookings),
-      };
+  assignEmployee: async (bookingId, employeeId) => {
+    const emp = get().employees.find((e) => e.id === employeeId);
+    await updateBooking(bookingId, {
+      assignedEmployee: employeeId,
+      status: "assigned",
+    });
+    await updateEmployee(employeeId, {
+      status: "on_job",
+      currentJob: bookingId,
+    });
+    await addEvent({
+      type: "booking_assigned",
+      message: `${emp?.name || "עובד"} הוקצתה להזמנה`,
+      bookingId,
+      employeeId,
+      timestamp: new Date().toISOString(),
     });
   },
 
-  updateBookingStatus: (bookingId, status) => {
-    set((state) => {
-      const bookings = state.bookings.map((b) => {
-        if (b.id !== bookingId) return b;
-        const update: Partial<Booking> = { status, updatedAt: new Date().toISOString() };
-        if (status === "completed") {
-          update.completedAt = new Date().toISOString();
-        }
-        return { ...b, ...update };
-      });
+  updateBookingStatus: async (bookingId, status) => {
+    const update: Partial<Booking> = { status };
+    if (status === "completed") {
+      update.completedAt = new Date().toISOString();
+    }
+    await updateBooking(bookingId, update);
 
-      // Free up employee if completed/cancelled
-      let employees = state.employees;
-      if (status === "completed" || status === "cancelled") {
-        const booking = state.bookings.find((b) => b.id === bookingId);
-        if (booking?.assignedEmployee) {
-          employees = employees.map((e) =>
-            e.id === booking.assignedEmployee
-              ? { ...e, status: "available" as EmployeeStatus, currentJob: null, jobsCompleted: status === "completed" ? e.jobsCompleted + 1 : e.jobsCompleted }
-              : e
-          );
-        }
+    // Free up employee if completed/cancelled
+    if (status === "completed" || status === "cancelled") {
+      const booking = get().bookings.find((b) => b.id === bookingId);
+      if (booking?.assignedEmployee) {
+        await updateEmployee(booking.assignedEmployee, {
+          status: "available",
+          currentJob: null,
+        });
       }
+    }
 
-      const eventType = status === "completed" ? "service_completed" : status === "in_progress" ? "service_started" : "booking_assigned";
-      const newEvent: LiveEvent = {
-        id: `evt_${Date.now()}`,
-        type: eventType,
-        message: `הזמנה ${bookingId} — סטטוס עודכן ל${statusLabels[status]}`,
-        timestamp: new Date().toISOString(),
-        bookingId,
-      };
+    const statusLabels: Record<BookingStatus, string> = {
+      pending: "ממתין",
+      assigned: "הוקצה",
+      in_progress: "בביצוע",
+      completed: "הושלם",
+      cancelled: "בוטל",
+    };
 
-      return {
-        bookings,
-        employees,
-        liveEvents: [newEvent, ...state.liveEvents],
-        kpis: calculateKPIs(bookings),
-      };
+    await addEvent({
+      type: status === "completed" ? "service_completed" : status === "in_progress" ? "service_started" : "booking_assigned",
+      message: `הזמנה ${bookingId.substring(0, 8)} — סטטוס עודכן ל${statusLabels[status]}`,
+      bookingId,
+      timestamp: new Date().toISOString(),
     });
   },
 
-  updateEmployeeStatus: (employeeId, status) => {
-    set((state) => ({
-      employees: state.employees.map((e) =>
-        e.id === employeeId ? { ...e, status } : e
-      ),
-    }));
+  updateEmployeeStatus: async (employeeId, status) => {
+    await updateEmployee(employeeId, { status });
   },
 
-  addBookingNote: (bookingId, note) => {
-    set((state) => ({
-      bookings: state.bookings.map((b) =>
-        b.id === bookingId ? { ...b, notes: b.notes ? `${b.notes}\n${note}` : note } : b
-      ),
-    }));
+  addBookingNote: async (bookingId, note) => {
+    const booking = get().bookings.find((b) => b.id === bookingId);
+    const existingNotes = booking?.notes || "";
+    const updatedNotes = existingNotes ? `${existingNotes}\n${note}` : note;
+    await updateBooking(bookingId, { notes: updatedNotes });
   },
 
-  autoDispatch: (bookingId) => {
+  autoDispatch: async (bookingId) => {
     const state = get();
     const booking = state.bookings.find((b) => b.id === bookingId);
     if (!booking) return null;
@@ -165,36 +170,37 @@ export const useAdminStore = create<AdminState>((set, get) => ({
     if (availableEmployees.length === 0) return null;
 
     const bestMatch = availableEmployees[0];
-    get().assignEmployee(bookingId, bestMatch.id);
+    await get().assignEmployee(bookingId, bestMatch.id);
     return bestMatch.id;
   },
 
-  addEmployee: (employeeData) => {
-    set((state) => {
-      const id = `emp_${String(state.employees.length + 1).padStart(3, "0")}`;
-      const newEmployee: Employee = {
-        ...employeeData,
-        id,
-        jobsCompleted: 0,
-        onTimeRate: 100,
-        rating: 5.0,
-        currentJob: null,
-      };
-      return { employees: [...state.employees, newEmployee] };
-    });
+  addEmployee: async (employeeData) => {
+    await createEmployee(employeeData);
   },
 
-  removeEmployee: (employeeId) => {
-    set((state) => ({
-      employees: state.employees.filter((e) => e.id !== employeeId),
-    }));
+  removeEmployee: async (employeeId) => {
+    await deleteEmployeeFromDb(employeeId);
   },
 }));
 
-const statusLabels: Record<BookingStatus, string> = {
-  pending: "ממתין",
-  assigned: "הוקצה",
-  in_progress: "בביצוע",
-  completed: "הושלם",
-  cancelled: "בוטל",
-};
+// ─── KPI calculations (derived from store data) ─────────────────────
+export function calculateKPIs(bookings: Booking[]) {
+  const today = new Date().toISOString().split("T")[0];
+  const todayBookings = bookings.filter((b) => b.date === today);
+  const pendingBookings = bookings.filter((b) => b.status === "pending");
+  const activeBookings = bookings.filter((b) => b.status === "in_progress");
+  const completedBookings = bookings.filter((b) => b.status === "completed");
+  const totalRevenue = completedBookings.reduce((sum, b) => sum + b.total, 0);
+
+  return {
+    todayBookings: todayBookings.length,
+    pendingDispatch: pendingBookings.length,
+    activeServices: activeBookings.length,
+    completedTotal: completedBookings.length,
+    totalRevenue,
+    avgRating: 4.7,
+    completionRate: completedBookings.length > 0
+      ? Math.round((completedBookings.length / (completedBookings.length + bookings.filter((b) => b.status === "cancelled").length || 1)) * 100)
+      : 100,
+  };
+}
